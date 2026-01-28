@@ -1,0 +1,88 @@
+{
+  "Comment": "Payment Protection durable orchestration",
+  "StartAt": "ParallelRiskSignals",
+  "States": {
+    "ParallelRiskSignals": {
+      "Type": "Parallel",
+      "Branches": [
+        {
+          "StartAt": "RiskScoring",
+          "States": {
+            "RiskScoring": {
+              "Type": "Task",
+              "Resource": "arn:aws:lambda:${region}:${account}:function:risk_scoring",
+              "End": true
+            }
+          }
+        },
+        {
+          "StartAt": "DeviceBehavior",
+          "States": {
+            "DeviceBehavior": {
+              "Type": "Task",
+              "Resource": "arn:aws:lambda:${region}:${account}:function:device_behavior",
+              "End": true
+            }
+          }
+        },
+        {
+          "StartAt": "GraphRisk",
+          "States": {
+            "GraphRisk": {
+              "Type": "Task",
+              "Resource": "arn:aws:lambda:${region}:${account}:function:graph_risk",
+              "End": true
+            }
+          }
+        }
+      ],
+      "Next": "AggregateAndDecide"
+    },
+    "AggregateAndDecide": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${region}:${account}:function:auth_decision",
+      "Next": "RiskChoice"
+    },
+    "RiskChoice": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.overall",
+          "NumericLessThan": 0.3,
+          "Next": "RoutePayment"
+        },
+        {
+          "Variable": "$.overall",
+          "NumericLessThan": 0.6,
+          "Next": "RoutePayment"
+        },
+        {
+          "Variable": "$.overall",
+          "NumericLessThan": 0.8,
+          "Next": "StepUpAuth"
+        }
+      ],
+      "Default": "BlockPayment"
+    },
+    "StepUpAuth": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${region}:${account}:function:step_up_auth",
+      "Next": "RoutePayment"
+    },
+    "RoutePayment": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${region}:${account}:function:routing",
+      "Next": "Explainability"
+    },
+    "Explainability": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:${region}:${account}:function:explainability",
+      "End": true
+    },
+    "BlockPayment": {
+      "Type": "Fail",
+      "Error": "HighRisk",
+      "Cause": "Overall risk too high"
+    }
+  }
+}
